@@ -125,7 +125,7 @@ def _build_wget_command(
     and we want wget to honor the server-provided filename. The output
     directory is set via --directory-prefix instead.
     """
-    args = ["wget", "-c", "-d", "--content-disposition"]
+    args = ["wget", "-c", "-d", "--content-disposition", "--no-use-server-timestamps"]
     args += [f"--directory-prefix={download_dir}"]
 
     # Cookie header (built from the cookies dict)
