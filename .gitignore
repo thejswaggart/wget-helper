@@ -1,0 +1,7 @@
+# Python build artifacts
+__pycache__/
+*.pyc
+
+# Runtime logs (lives in ~/.wget-helper, never in the repo)
+*.log
+log.jsonl

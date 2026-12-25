@@ -1,0 +1,19 @@
+[Unit]
+Description=wget-helper — routes browser downloads to wget in a new terminal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# __INSTALL_DIR__ is substituted by install-autostart.sh with the real
+# install path (e.g. $HOME/.local/share/wget-helper) at install time.
+ExecStart=__INSTALL_DIR__/helper/run.sh
+WorkingDirectory=__INSTALL_DIR__/helper
+Restart=on-failure
+RestartSec=5
+# The helper itself is headless, but it spawns terminal windows, so we
+# want it running inside your graphical session (DISPLAY available).
+# If you'd rather not tie it to the GUI, use default.target instead.
+
+[Install]
+WantedBy=graphical-session.target

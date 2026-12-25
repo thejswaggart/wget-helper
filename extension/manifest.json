@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "wget-helper",
+  "version": "0.1.0",
+  "description": "Route browser downloads to wget in a new terminal window, preserving cookies, headers, and POST body.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "webRequest",
+    "downloads",
+    "contextMenus",
+    "cookies"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "wget-helper"
+  }
+}
