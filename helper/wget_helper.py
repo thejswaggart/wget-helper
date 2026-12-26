@@ -4,8 +4,8 @@ wget-helper: Routes browser downloads to wget in a new terminal window.
 
 Listens on 127.0.0.1:27341 for JSON payloads from the Chrome extension.
 Each payload describes a download (URL, headers, cookies, method, body).
-The helper opens a new terminal window and runs wget with the full
-request context.
+The helper opens a new terminal window and runs fetch.py there, which
+asks about existing files and then runs wget with the full request context.
 """
 
 import json
@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -28,6 +29,9 @@ BIND = "127.0.0.1"
 LOG_DIR = Path.home() / ".wget-helper"
 LOG_FILE = LOG_DIR / "log.jsonl"
 CONFIG_FILE = LOG_DIR / "config.json"
+
+# Runs inside the terminal window
+FETCH = Path(__file__).resolve().parent / "fetch.py"
 
 # Where downloads land. Overridable via config.json "download_dir".
 DEFAULT_DOWNLOAD_DIR = Path.home() / "Downloads"
@@ -111,42 +115,22 @@ def _detect_terminal() -> tuple[str, list[str]]:
     return "xterm", ["-e"]
 
 
-def _build_wget_command(
-    url: str,
-    method: str,
-    headers: dict,
-    cookies: dict,
-    post_data: str | None,
-    download_dir: Path,
-) -> list[str]:
-    """Build the wget argument list.
-
-    We intentionally do NOT use -O: -O overrides --content-disposition,
-    and we want wget to honor the server-provided filename. The output
-    directory is set via --directory-prefix instead.
-    """
-    args = ["wget", "-c", "-d", "--content-disposition", "--no-use-server-timestamps"]
-    args += [f"--directory-prefix={download_dir}"]
-
-    # Cookie header (built from the cookies dict)
+def _request_headers(headers: dict, cookies: dict) -> dict:
+    """The headers to replay, shared by the resume probe and wget."""
+    # Range headers are ours to set; a replayed one would corrupt the file.
+    skip = ("cookie", "content-length", "host", "range", "if-range")
+    result = {k: v for k, v in headers.items() if k.lower() not in skip}
     if cookies:
-        cookie_header = ", ".join(f"{k}={v}" for k, v in cookies.items())
-        args += ["--header", f"Cookie: {cookie_header}"]
+        result["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    return result
 
-    # Forward any other custom headers
-    if headers:
-        for k, v in headers.items():
-            if k.lower() in ("cookie", "content-length", "host"):
-                continue
-            args += ["--header", f"{k}: {v}"]
 
-    # POST body
-    if method and method.upper() == "POST" and post_data is not None:
-        args += ["--post-data", post_data]
-
-    # The URL (last arg; -O is deliberately omitted so --content-disposition works)
-    args += [url]
-    return args
+def _write_job(job: dict) -> str:
+    """Save a job for fetch.py, which deletes it. Holds cookies: mode 0600."""
+    fd, path = tempfile.mkstemp(prefix="job-", suffix=".json", dir=LOG_DIR)
+    with os.fdopen(fd, "w") as f:
+        json.dump(job, f)
+    return path
 
 
 class DownloadHandler(BaseHTTPRequestHandler):
@@ -186,11 +170,17 @@ class DownloadHandler(BaseHTTPRequestHandler):
             self._reply(500, {"error": f"could not create {download_dir}"})
             return
 
-        wget_args = _build_wget_command(url, method, headers, cookies, post_data, download_dir)
+        job_file = _write_job({
+            "url": url,
+            "method": (method or "GET").upper(),
+            "headers": _request_headers(headers, cookies),
+            "post_data": post_data,
+            "download_dir": str(download_dir),
+        })
         terminal, term_args = _detect_terminal()
 
         # Build the full command line for the terminal
-        cmd_line = " ".join(shlex.quote(a) for a in wget_args)
+        cmd_line = " ".join(shlex.quote(a) for a in (sys.executable, str(FETCH), job_file))
 
         # Keep the window open after wget finishes: drop into a fresh
         # interactive shell.  Without this the terminal closes the instant
@@ -204,11 +194,12 @@ class DownloadHandler(BaseHTTPRequestHandler):
                 start_new_session=True,
             )
         except Exception as e:
+            os.unlink(job_file)
             logging.error("Failed to spawn terminal: %s", e)
             self._reply(500, {"error": "failed to spawn terminal"})
             return
 
-        logging.info("Routed download %s to wget: %s", download_id, cmd_line)
+        logging.info("Routed download %s to a terminal: %s", download_id, url)
         self._reply(200, {"status": "ok", "download_id": download_id})
 
     def _reply(self, code, body):

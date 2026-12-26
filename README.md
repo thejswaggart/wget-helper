@@ -27,16 +27,52 @@ the HTTP context (cookies, headers, POST body) that `wget` would otherwise lack.
    `webRequest` listeners never saw (e.g. a link you never clicked). Cookies
    come from `chrome.cookies` for that origin.
 
-The helper binds to `127.0.0.1:27341` only. It builds a `wget` command with
-`-c` (resume partial downloads), `--content-disposition` (honor the
-server-provided filename), `--header "Cookie: …"` plus any other headers,
-`--post-data` for POST bodies, and `--directory-prefix=<Downloads dir>` so
-the file lands in your `~/Downloads`. It then opens a new terminal window to
-run it.
+The helper binds to `127.0.0.1:27341` only. It opens a new terminal window
+running `wget` with your cookies, headers and POST body. Files land in
+`~/Downloads`, under the name the server supplies in `Content-Disposition`
+(falling back to the URL).
 
-> We deliberately do **not** use `-O`: `-O` overrides `--content-disposition`,
-> so we set the output directory via `--directory-prefix` and let wget pick
-> the filename from the `Content-Disposition` header (falling back to the URL).
+### Resuming, including from a different server
+
+The filename may only be known once the server has answered, which is too late
+to ask for a byte range. So before starting `wget`, the terminal window:
+
+1. Sends a GET with `Range: bytes=0-0` to learn the name, the total size and
+   whether the server supports ranges. If the name is missing, it reads the
+   headers of a plain GET and hangs up.
+2. Looks for that file (and `name.1`, `name.2`, …) in the download directory.
+   If there is none, the download simply starts.
+3. Otherwise compares the last 64 KB of each file with the server's copy, lists
+   what it found, and asks:
+
+```
+You already have:
+  big.iso  (1.9 MB of 4.8 MB)
+      in use by wget (PID 1234)
+  big.iso.1  (1.9 MB of 4.8 MB)
+      can be resumed: the end matches the server
+
+  [1] Resume big.iso.1
+  [n] Download a separate new copy
+  [t] Check again
+  [q] Cancel  (default)
+Your choice [q]:
+```
+
+Pressing Enter resumes the file with the original name if that is possible.
+Otherwise it cancels: a secondary file such as `big.iso.1` is only resumed or
+created if you choose it.
+
+Nothing is resumed and no second copy is made without your answer. Only files
+that match and are not in use are offered for resuming. If the check fails, or
+the download is a POST (never probed), `wget` runs with `-nc` so it refuses to
+make a second copy, and you are asked if the name turns out to be taken.
+
+Closing the terminal window stops its `wget`, as does Ctrl+C. The partial file
+stays, ready to resume.
+
+The comparison catches different files with the same name, but it is not a
+full integrity check. Verify a checksum if one is published.
 
 ## Setup
 
@@ -148,6 +184,8 @@ wget-helper/
 │   └── icons/icon-128.png
 └── helper/
     ├── wget_helper.py       # the local HTTP helper
+    ├── fetch.py             # runs in the terminal: asks you, then runs wget
+    ├── resume.py            # checks which existing files can be resumed
     ├── run.sh               # wrapper to start it
     ├── wget-helper.service  # systemd *user* unit (start at login)
     └── install-autostart.sh # copies the unit in + enables it
