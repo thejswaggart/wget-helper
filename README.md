@@ -42,15 +42,16 @@ to ask for a byte range. So before starting `wget`, the terminal window:
    headers of a plain GET and hangs up.
 2. Looks for that file (and `name.1`, `name.2`, …) in the download directory.
    If there is none, the download simply starts.
-3. Otherwise compares the last 64 KB of each file with the server's copy, lists
-   what it found, and asks:
+3. Otherwise compares each file's recorded size (see below) and up to five
+   64 KB samples, from its start to its end, with the server's copy. It then
+   lists what it found and asks:
 
 ```
 You already have:
   big.iso  (1.9 MB of 4.8 MB)
       in use by wget (PID 1234)
   big.iso.1  (1.9 MB of 4.8 MB)
-      can be resumed: the end matches the server
+      can be resumed: samples match the server
 
   [1] Resume big.iso.1
   [n] Download a separate new copy
@@ -71,7 +72,15 @@ make a second copy, and you are asked if the name turns out to be taken.
 Closing the terminal window stops its `wget`, as does Ctrl+C. The partial file
 stays, ready to resume.
 
-The comparison catches different files with the same name, but it is not a
+While a download is unfinished, a hidden `.NAME.wget-helper` file beside it
+records the total size, the start date, and each server's address and `ETag`.
+It never holds cookies or URLs, and is deleted when the download completes. If
+the recorded size differs from the server's, it is a different file and can't
+be resumed. If only the `ETag` changed on the same server, you can still
+resume, but Enter cancels. Without a meta file (older partials, POST
+downloads, servers that give no size) only the samples are compared.
+
+These checks catch most different files with the same name, but they are not a
 full integrity check. Verify a checksum if one is published.
 
 ## Setup
@@ -185,6 +194,7 @@ wget-helper/
 └── helper/
     ├── wget_helper.py       # the local HTTP helper
     ├── fetch.py             # runs in the terminal: asks you, then runs wget
+    ├── meta.py              # the hidden notes beside unfinished downloads
     ├── resume.py            # checks which existing files can be resumed
     ├── run.sh               # wrapper to start it
     ├── wget-helper.service  # systemd *user* unit (start at login)
