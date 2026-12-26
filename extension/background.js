@@ -28,6 +28,8 @@ const cache = new Map();
 // the download event. Older entries are considered stale.
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
+
+
 /**
  * Convert a chrome.webRequest requestBody into a string suitable for
  * wget --post-data. Returns null if there is no usable body.
@@ -173,6 +175,18 @@ chrome.downloads.onCreated.addListener(async (download) => {
     return;
   }
 
+  // CANCEL FIRST, then hand off.  If we wait for the helper round-trip
+  // before canceling, Chrome's download advances to in_progress first and
+  // the download bar shows a "Download canceled" notice.  Canceling while
+  // the download is still pending (before the UI is notified of it) means
+  // no notice appears.
+  try {
+    await chrome.downloads.cancel(download.id);
+  } catch (err) {
+    console.warn("wget-helper: failed to cancel download:", err);
+    return;
+  }
+
   // Pull the cookies for this host from chrome.cookies.  webRequest does NOT
   // expose the Cookie header, so the cache's entry.headers has no cookie —
   // we have to ask chrome.cookies directly, keyed by the URL's host.
@@ -186,9 +200,6 @@ chrome.downloads.onCreated.addListener(async (download) => {
     }
   }
 
-  // We have a match. Hand the context to the helper FIRST; only cancel
-  // Chrome's download once the helper confirms it got the payload. If the
-  // helper is down we leave Chrome's download alone (safety valve).
   const payload = {
     url: targetUrl,
     method: entry.method,
@@ -200,12 +211,17 @@ chrome.downloads.onCreated.addListener(async (download) => {
 
   sendToHelper(payload).then((ok) => {
     if (ok) {
-      chrome.downloads.cancel(download.id).catch((err) => {
-        console.warn("wget-helper: failed to cancel download:", err);
-      });
+      console.log("wget-helper: routed", targetUrl);
     } else {
-      // Helper unreachable. Leave Chrome's download running.
-      console.warn("wget-helper: helper unreachable; left download to Chrome");
+      // Helper unreachable. The download is already canceled; notify the
+      // user that the handoff failed rather than re-queuing for Chrome.
+      console.warn("wget-helper: helper unreachable; notifying user");
+      chrome.notifications.create("wget-helper-error", {
+        type: "error",
+        iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+        title: "wget-helper",
+        message: "Helper not running — download was canceled.",
+      }).catch((err) => console.warn("wget-helper: notification failed:", err));
     }
   });
 });

@@ -10,7 +10,8 @@
     "webRequest",
     "downloads",
     "contextMenus",
-    "cookies"
+    "cookies",
+    "notifications"
   ],
   "host_permissions": [
     "<all_urls>"
