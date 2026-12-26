@@ -144,12 +144,18 @@ chrome.webRequest.onBeforeRequest.addListener(
   ["requestBody"]
 );
 
+// "requestHeaders" is REQUIRED for details.requestHeaders to be populated
+// at all — without it the field is undefined and we capture no headers.
+// "extraHeaders" is REQUIRED for Chrome to include the headers it hides
+// by default since Chrome 72: Referer, Accept-Language, Accept-Encoding,
+// Cookie. (Perf cost per the docs; we need it for the Referer we want.)
 chrome.webRequest.onBeforeSendHeaders.addListener(
   (details) => {
     const headers = headersToMap(details.requestHeaders);
     remember(details.url, null, null, headers);
   },
-  { urls: ["<all_urls>"] }
+  { urls: ["<all_urls>"] },
+  ["requestHeaders", "extraHeaders"]
 );
 
 // ---------------------------------------------------------------------------
